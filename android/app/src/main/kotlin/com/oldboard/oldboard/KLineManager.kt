@@ -170,6 +170,55 @@ class KLineManager(
                     lastErrorMsg = null
                     var gi = 0
 
+                    // Lecture automatique des codes defaut moteur (0x07) immediatement apres
+                    // l'initialisation 0x01, AVANT la premiere requete 0x29 (sequence identique
+                    // a VCDS / kwp_live.py, prouvee 100 % fiable sur Simos 2.1).
+                    if (address == 0x01 && isAlive(sid)) {
+                        try {
+                            val res = proto.readFaults(preKeepAlive = false)
+                            emitForSession(
+                                sid,
+                                mapOf(
+                                    "type" to "faults",
+                                    "address" to address,
+                                    "ok" to res.ok,
+                                    "codes" to res.codes,
+                                    "rawTx" to res.rawTxHex,
+                                    "rawRx" to res.rawRxHex,
+                                    "error" to res.error,
+                                    "auto" to true,
+                                )
+                            )
+                        } catch (fe: Exception) {
+                            if (!isAlive(sid)) break
+                            val txHex = proto.lastTxHex()
+                            val rxHex = proto.lastRxHex()
+                            log(sid, "Erreur lecture auto défauts : ${fe.message} | TX=[$txHex] RX=[$rxHex]")
+                            emitForSession(
+                                sid,
+                                mapOf(
+                                    "type" to "faults",
+                                    "address" to address,
+                                    "ok" to false,
+                                    "codes" to emptyList<Map<String, Int>>(),
+                                    "rawTx" to txHex,
+                                    "rawRx" to rxHex,
+                                    "error" to (fe.message ?: fe.javaClass.simpleName),
+                                    "auto" to true,
+                                )
+                            )
+                            if (isUsbHardwareError(fe)) throw fe
+                            try {
+                                sleepInterruptible(60)
+                                proto.purgeRx()
+                                proto.keepAlive()
+                            } catch (re: Exception) {
+                                log(sid, "Resynchronisation impossible après défauts (${re.message}), réinitialisation 5 bauds...")
+                                throw fe
+                            }
+                        }
+                    }
+
                     session@ while (isAlive(sid)) {
                         when (val c = cmds.poll()) {
                             is KCmd.SetGroups -> { groups = c.groups; gi = 0 }
@@ -189,21 +238,100 @@ class KLineManager(
                                 }
                             }
                             is KCmd.ReadFaults -> {
-                                val f = proto.readFaults()
-                                emitForSession(sid, mapOf("type" to "faults", "address" to address, "codes" to f))
+                                try {
+                                    val res = proto.readFaults(preKeepAlive = true)
+                                    emitForSession(
+                                        sid,
+                                        mapOf(
+                                            "type" to "faults",
+                                            "address" to address,
+                                            "ok" to res.ok,
+                                            "codes" to res.codes,
+                                            "rawTx" to res.rawTxHex,
+                                            "rawRx" to res.rawRxHex,
+                                            "error" to res.error,
+                                            "auto" to false,
+                                        )
+                                    )
+                                } catch (fe: Exception) {
+                                    if (!isAlive(sid)) break@session
+                                    val txHex = proto.lastTxHex()
+                                    val rxHex = proto.lastRxHex()
+                                    log(sid, "Erreur lecture défauts (0x07) : ${fe.message} | TX=[$txHex] RX=[$rxHex]")
+                                    emitForSession(
+                                        sid,
+                                        mapOf(
+                                            "type" to "faults",
+                                            "address" to address,
+                                            "ok" to false,
+                                            "codes" to emptyList<Map<String, Int>>(),
+                                            "rawTx" to txHex,
+                                            "rawRx" to rxHex,
+                                            "error" to (fe.message ?: fe.javaClass.simpleName),
+                                            "auto" to false,
+                                        )
+                                    )
+                                    if (isUsbHardwareError(fe)) throw fe
+                                    try {
+                                        sleepInterruptible(60)
+                                        proto.purgeRx()
+                                        proto.keepAlive()
+                                        log(sid, "Session KWP1281 resynchronisée après erreur lecture défauts")
+                                    } catch (re: Exception) {
+                                        log(sid, "Resynchronisation impossible (${re.message}), réinitialisation 5 bauds...")
+                                        throw fe
+                                    }
+                                }
                             }
                             is KCmd.ClearFaults -> {
-                                val f = proto.clearFaults()
-                                emitForSession(sid, mapOf("type" to "faults", "address" to address, "codes" to f))
-                                emitForSession(
-                                    sid,
-                                    mapOf(
-                                        "type" to "serviceDone",
-                                        "action" to "clearFaults",
-                                        "ok" to true,
-                                        "msg" to "Codes défaut moteur effacés ✔",
+                                try {
+                                    val res = proto.clearFaults(preKeepAlive = true)
+                                    if (res.ok) {
+                                        emitForSession(
+                                            sid,
+                                            mapOf(
+                                                "type" to "faults",
+                                                "address" to address,
+                                                "ok" to true,
+                                                "codes" to res.codes,
+                                                "rawTx" to res.rawTxHex,
+                                                "rawRx" to res.rawRxHex,
+                                                "error" to null,
+                                                "auto" to false,
+                                            )
+                                        )
+                                    }
+                                    emitForSession(
+                                        sid,
+                                        mapOf(
+                                            "type" to "serviceDone",
+                                            "action" to "clearFaults",
+                                            "ok" to res.ok,
+                                            "msg" to if (res.ok) "Codes défaut moteur effacés ✔" else (res.error ?: "Échec effacement défauts"),
+                                        )
                                     )
-                                )
+                                } catch (fe: Exception) {
+                                    if (!isAlive(sid)) break@session
+                                    val errMsg = fe.message ?: fe.javaClass.simpleName
+                                    log(sid, "Erreur effacement défauts (0x05) : $errMsg")
+                                    emitForSession(
+                                        sid,
+                                        mapOf(
+                                            "type" to "serviceDone",
+                                            "action" to "clearFaults",
+                                            "ok" to false,
+                                            "msg" to "Erreur effacement défauts : $errMsg",
+                                        )
+                                    )
+                                    if (isUsbHardwareError(fe)) throw fe
+                                    try {
+                                        sleepInterruptible(60)
+                                        proto.purgeRx()
+                                        proto.keepAlive()
+                                    } catch (_: Exception) {
+                                        throw fe
+                                    }
+                                }
                             }
                             is KCmd.ResetAdaptations -> {
                                 val ok = proto.resetAdaptations()

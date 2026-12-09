@@ -79,9 +79,9 @@ Future<DashboardController> _makeController({
     }
 
     c.faults = [
-      FaultCode(522, 0x80),
-      FaultCode(1165, 0x20),
-      FaultCode(17965, 0x00),
+      FaultCode(557, 29),
+      FaultCode(533, 147),
+      FaultCode(17965, 35),
     ];
     c.serviceMessage = 'Calibrage boîtier papillon en cours (5/10 s)…';
     c.throttleProgress = 0.5;
@@ -368,5 +368,56 @@ void main() {
         label: 'DashboardEditor@${entry.key}',
       );
     }
+  });
+
+  testWidgets('DiagScreen réagit en direct à la connexion 0x01 et affiche immédiatement les défauts reçus',
+      (tester) async {
+    final c = await _makeController(populated: false, connState: 'connecting', statusOverride: 'Connexion…');
+    c.mode = SourceMode.car;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Retro.theme(),
+        home: DiagScreen(c: c),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Avant connexion moteur : bouton "Lire les codes défaut" désactivé
+    final readBtnText = find.text('Lire les codes défaut');
+    await tester.scrollUntilVisible(readBtnText, 200);
+    await tester.pumpAndSettle();
+
+    final readBtnFinder = find.ancestor(
+      of: readBtnText,
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    );
+    expect(tester.widget<ButtonStyleButton>(readBtnFinder).onPressed, isNull);
+
+    // Le calculateur moteur 0x01 se connecte et renvoie les 2 défauts automatiquement
+    c.handleEventForTest({'type': 'state', 'state': 'connected', 'msg': '06A906019AM'});
+    c.handleEventForTest({
+      'type': 'faults',
+      'address': 0x01,
+      'ok': true,
+      'auto': true,
+      'codes': [
+        {'code': 557, 'status': 29},
+        {'code': 533, 'status': 147},
+      ],
+    });
+    await tester.pumpAndSettle();
+
+    // Le bouton est maintenant actif ET les 2 codes défaut sont affichés
+    expect(tester.widget<ButtonStyleButton>(readBtnFinder).onPressed, isNotNull);
+    await tester.scrollUntilVisible(find.text('00533'), 150);
+    await tester.pumpAndSettle();
+    expect(find.text('00557'), findsOneWidget);
+    expect(find.text('00533'), findsOneWidget);
+    expect(find.textContaining('Court-circuit à la masse'), findsOneWidget);
+    expect(find.textContaining('sporadique'), findsOneWidget);
+
+    // Laisse expirer le debounce de sauvegarde des logs (2 s) avant la fin du test
+    await tester.pump(const Duration(seconds: 3));
   });
 }

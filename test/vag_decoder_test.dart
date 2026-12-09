@@ -3,6 +3,7 @@ import 'package:oldboard/models/engine_data.dart';
 import 'package:oldboard/services/dashboard_controller.dart';
 import 'package:oldboard/services/settings.dart';
 import 'package:oldboard/services/vag_decoder.dart';
+import 'package:oldboard/ui/diag_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -98,5 +99,56 @@ void main() {
     c.data.set(EngineRole.maf, g4_140[3].value!);
     final l100_140 = c.computeLph()! / 140.0 * 100.0;
     expect(l100_140, inInclusiveRange(7.5, 10.5));
+  });
+
+  test('Décodage codes défaut VAG KWP1281 et gestion événements faults dans DashboardController', () async {
+    expect(faultLabel(557), contains('Pressostat de direction assistée'));
+    expect(faultLabel(533), contains('Régulation ralenti'));
+    expect(faultLabel(16555), contains('P0171'));
+    expect(faultStatusLabel(29), '29-00 — Court-circuit à la masse');
+    expect(faultStatusLabel(147), '19-10 — Limite inférieure atteinte (sporadique)');
+
+    SharedPreferences.setMockInitialValues({});
+    final s = AppSettings();
+    await s.load();
+    final c = DashboardController(s);
+    c.mode = SourceMode.car;
+
+    // 1. Réception automatique des 2 codes réels 06A906019AM : (557, 29) et (533, 147)
+    c.handleEventForTest({
+      'type': 'faults',
+      'address': 0x01,
+      'ok': true,
+      'auto': true,
+      'codes': [
+        {'code': 557, 'status': 29},
+        {'code': 533, 'status': 147},
+      ],
+      'rawTx': '03 05 07 03',
+      'rawRx': '09 06 FC 02 2D 1D 02 15 93 03',
+    });
+
+    expect(c.activeFaultCount, 2);
+    expect(c.faultsError, isNull);
+    expect(c.faults![0].code, 557);
+    expect(c.faults![0].status, 29);
+    expect(c.faults![1].code, 533);
+    expect(c.faults![1].status, 147);
+    final report = c.buildDiagReport();
+    expect(report, contains('Code 00557 (statut=29 / type=29)'));
+    expect(report, contains('Code 00533 (statut=147 / type=19 sporadique)'));
+    expect(report, contains('09 06 FC 02 2D 1D 02 15 93 03'));
+
+    // 2. Un échec de lecture (ok=false) remonte l'erreur sans écraser en "0 défaut"
+    c.handleEventForTest({
+      'type': 'faults',
+      'address': 0x01,
+      'ok': false,
+      'auto': false,
+      'codes': <Map<String, int>>[],
+      'error': 'NACK 0x0A (lecture défauts refusée)',
+    });
+    expect(c.faultsError, contains('NACK 0x0A'));
+    expect(c.activeFaultCount, 2);
   });
 }

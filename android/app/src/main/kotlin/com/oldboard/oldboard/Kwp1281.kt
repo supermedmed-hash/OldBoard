@@ -32,6 +32,14 @@ class Kwp1281(private val port: UsbSerialPort, private val log: (String) -> Unit
         val error: String? = null,
     )
 
+    data class FaultsResult(
+        val ok: Boolean,
+        val codes: List<Map<String, Int>>,
+        val rawTxHex: String = "",
+        val rawRxHex: String = "",
+        val error: String? = null,
+    )
+
     private val buf = ByteArray(256)
     private val rx = ArrayDeque<Int>()
     private val txTrace = ArrayList<Int>()
@@ -391,27 +399,100 @@ class Kwp1281(private val port: UsbSerialPort, private val log: (String) -> Unit
         }
     }
 
-    fun readFaults(): List<Map<String, Int>> {
+    /**
+     * Lit les codes defaut du calculateur (commande KWP1281 0x07).
+     *
+     * Si [preKeepAlive] est vrai (appel en cours de session apres des lectures 0x29),
+     * on envoie d'abord un ACK 0x09 (comme VCDS en revenant au menu calculateur)
+     * afin que les calculateurs Simos 2.1 quittent proprement le mode blocs de mesures
+     * avant de recevoir 0x07.
+     *
+     * Chaque bloc recu est trace dans le journal (TX/RX brut) et on distingue clairement
+     * "0 defaut" (0xFC [FF FF xx] ou 0x09) d'un refus/NACK (0x0A) ou titre inattendu.
+     */
+    fun readFaults(preKeepAlive: Boolean = false): FaultsResult {
+        if (preKeepAlive) {
+            keepAlive()
+        }
         resetTrace()
         sendBlock(0x07)
         val out = ArrayList<Map<String, Int>>()
+        var retried = false
         var guard = 0
         while (guard++ < 30) {
             val blk = receiveBlock(T_FIRST_BYTE)
-            if (blk.title != 0xFC) break
-            var i = 0
-            while (i + 2 < blk.data.size) {
-                val code = (blk.data[i] shl 8) or blk.data[i + 1]
-                if (code != 0xFFFF) out.add(mapOf("code" to code, "status" to blk.data[i + 2]))
-                i += 3
+            val dataHex = blk.data.joinToString(" ") { "%02X".format(it and 0xFF) }
+            log("Défauts 0x07 [bloc #$guard] titre=0x%02X (%dB)%s".format(
+                blk.title,
+                blk.data.size,
+                if (dataHex.isNotEmpty()) " [$dataHex]" else "",
+            ))
+            when (blk.title) {
+                0xFC -> {
+                    var i = 0
+                    while (i + 2 < blk.data.size) {
+                        val code = ((blk.data[i] and 0xFF) shl 8) or (blk.data[i + 1] and 0xFF)
+                        val status = blk.data[i + 2] and 0xFF
+                        // 0xFFFF (ex: FF FF 88) et 0x0000 sont les marqueurs VAG "aucun defaut"
+                        if (code != 0xFFFF && code != 0x0000) {
+                            out.add(mapOf("code" to code, "status" to status))
+                        }
+                        i += 3
+                    }
+                    sendBlock(0x09)
+                }
+                0x09 -> {
+                    val summary = out.joinToString(", ") {
+                        "%05d(%d)".format(it["code"] ?: 0, it["status"] ?: 0)
+                    }
+                    log("Lecture défauts (0x07) OK : ${out.size} code(s)${if (summary.isNotEmpty()) " [$summary]" else ""}")
+                    return FaultsResult(
+                        ok = true,
+                        codes = out,
+                        rawTxHex = lastTxHex(),
+                        rawRxHex = lastRxHex(),
+                    )
+                }
+                else -> {
+                    if (!retried && out.isEmpty()) {
+                        retried = true
+                        log("Défauts 0x07 : réponse inattendue 0x%02X, resync 0x09 et relance 0x07...".format(blk.title))
+                        Thread.sleep(40)
+                        sendBlock(0x09)
+                        receiveBlock(T_FIRST_BYTE)
+                        resetTrace()
+                        sendBlock(0x07)
+                    } else {
+                        val reason = if (blk.title == 0x0A) {
+                            "NACK 0x0A (lecture défauts refusée)"
+                        } else {
+                            "Réponse inattendue 0x%02X lors de la lecture 0x07".format(blk.title)
+                        }
+                        log("Défauts 0x07 échec : $reason | TX=[${lastTxHex()}] RX=[${lastRxHex()}]")
+                        return FaultsResult(
+                            ok = false,
+                            codes = out,
+                            rawTxHex = lastTxHex(),
+                            rawRxHex = lastRxHex(),
+                            error = reason,
+                        )
+                    }
+                }
             }
-            sendBlock(0x09)
         }
-        return out
+        return FaultsResult(
+            ok = true,
+            codes = out,
+            rawTxHex = lastTxHex(),
+            rawRxHex = lastRxHex(),
+        )
     }
 
     /** Efface les codes defaut du calculateur (commande KWP1281 0x05). */
-    fun clearFaults(): List<Map<String, Int>> {
+    fun clearFaults(preKeepAlive: Boolean = true): FaultsResult {
+        if (preKeepAlive) {
+            keepAlive()
+        }
         resetTrace()
         log("Envoi commande 0x05 : effacement des codes defaut")
         sendBlock(0x05)
@@ -419,17 +500,44 @@ class Kwp1281(private val port: UsbSerialPort, private val log: (String) -> Unit
         var guard = 0
         while (guard++ < 20) {
             val blk = receiveBlock(T_FIRST_BYTE)
-            if (blk.title != 0xFC) break
-            var i = 0
-            while (i + 2 < blk.data.size) {
-                val code = (blk.data[i] shl 8) or blk.data[i + 1]
-                if (code != 0xFFFF) out.add(mapOf("code" to code, "status" to blk.data[i + 2]))
-                i += 3
+            when (blk.title) {
+                0xFC -> {
+                    var i = 0
+                    while (i + 2 < blk.data.size) {
+                        val code = ((blk.data[i] and 0xFF) shl 8) or (blk.data[i + 1] and 0xFF)
+                        val status = blk.data[i + 2] and 0xFF
+                        if (code != 0xFFFF && code != 0x0000) {
+                            out.add(mapOf("code" to code, "status" to status))
+                        }
+                        i += 3
+                    }
+                    sendBlock(0x09)
+                }
+                0x09 -> break
+                else -> {
+                    val reason = if (blk.title == 0x0A) {
+                        "NACK 0x0A (effacement refusé par le calculateur)"
+                    } else {
+                        "Réponse inattendue 0x%02X lors de l'effacement 0x05".format(blk.title)
+                    }
+                    log("Effacement 0x05 : $reason | RX=[${lastRxHex()}]")
+                    return FaultsResult(
+                        ok = false,
+                        codes = out,
+                        rawTxHex = lastTxHex(),
+                        rawRxHex = lastRxHex(),
+                        error = reason,
+                    )
+                }
             }
-            sendBlock(0x09)
         }
-        log("Codes defaut effaces")
-        return out
+        log("Codes defaut effaces (${out.size} restant)")
+        return FaultsResult(
+            ok = true,
+            codes = out,
+            rawTxHex = lastTxHex(),
+            rawRxHex = lastRxHex(),
+        )
     }
 
     /**

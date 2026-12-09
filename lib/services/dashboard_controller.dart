@@ -44,6 +44,9 @@ class DashboardController extends ChangeNotifier {
   bool discovering = false;
   int? exploreGroup;
   List<FaultCode>? faults;
+  String? faultsError;
+  String? faultsRawInfo;
+  DateTime? faultsReadAt;
   bool readingFaults = false;
   bool serviceBusy = false;
   String? serviceMessage;
@@ -53,6 +56,9 @@ class DashboardController extends ChangeNotifier {
   int _address = 0x01;
   int _clusterEvents = 0;
   Timer? _clusterTimeout;
+
+  bool get isEngineConnected => mode == SourceMode.car && connState == 'connected' && _address == 0x01;
+  int get activeFaultCount => faults?.length ?? 0;
 
   // valeurs calculees
   double speed = 0;
@@ -187,12 +193,22 @@ class DashboardController extends ChangeNotifier {
         '${cells.isNotEmpty ? cells : "aucune cellule"}$f4Str${raw != null && raw.isNotEmpty ? " | $raw" : ""}',
       );
     }
-    if (faults != null) {
-      sb.writeln('');
-      sb.writeln('--- CODES DÉFAUT ---');
+    sb.writeln('');
+    sb.writeln('--- CODES DÉFAUT MOTEUR (0x01) ---');
+    if (faultsError != null) {
+      sb.writeln('Erreur lecture : $faultsError');
+    }
+    if (faults == null) {
+      sb.writeln('Aucune lecture effectuée');
+    } else if (faults!.isEmpty) {
+      sb.writeln('0 code défaut mémorisé');
+    } else {
       for (final f in faults!) {
-        sb.writeln('Code ${f.code.toString().padLeft(5, '0')} (statut=${f.status})');
+        sb.writeln('Code ${f.code.toString().padLeft(5, '0')} (statut=${f.status} / type=${f.status & 0x7F}${(f.status & 0x80) != 0 ? ' sporadique' : ''})');
       }
+    }
+    if (faultsRawInfo != null && faultsRawInfo!.isNotEmpty) {
+      sb.writeln('Trame 0x07 : $faultsRawInfo');
     }
     sb.writeln('');
     sb.writeln('--- JOURNAL KWP1281 ---');
@@ -238,6 +254,10 @@ class DashboardController extends ChangeNotifier {
     groupF4Raw.clear();
     isSimosF4 = false;
     faults = null;
+    faultsError = null;
+    faultsRawInfo = null;
+    faultsReadAt = null;
+    readingFaults = false;
     exploreGroup = null;
     status = 'Connexion…';
     connState = 'connecting';
@@ -293,12 +313,19 @@ class DashboardController extends ChangeNotifier {
   Future<void> readFaults() async {
     if (mode == SourceMode.sim) {
       faults = [];
+      faultsError = null;
+      faultsReadAt = DateTime.now();
       _log('[SIMU] Lecture codes défaut : 0 défaut');
       notifyListeners();
       return;
     }
-    if (mode != SourceMode.car || connState != 'connected' || _address != 0x01) return;
+    if (!isEngineConnected) {
+      _log('Lecture défauts impossible : calculateur moteur (0x01) non connecté');
+      notifyListeners();
+      return;
+    }
     readingFaults = true;
+    faultsError = null;
     notifyListeners();
     await kline.readFaults();
   }
@@ -306,12 +333,14 @@ class DashboardController extends ChangeNotifier {
   Future<void> clearFaults() async {
     if (mode == SourceMode.sim) {
       faults = [];
+      faultsError = null;
+      faultsReadAt = DateTime.now();
       serviceMessage = 'Codes défaut moteur effacés (Simulation) ✔';
       _log('[SIMU] Codes défaut moteur effacés');
       notifyListeners();
       return;
     }
-    if (mode != SourceMode.car || connState != 'connected' || _address != 0x01) return;
+    if (!isEngineConnected) return;
     serviceBusy = true;
     serviceMessage = 'Effacement des codes défaut en cours…';
     notifyListeners();
@@ -325,7 +354,7 @@ class DashboardController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (mode != SourceMode.car || connState != 'connected' || _address != 0x01) return;
+    if (!isEngineConnected) return;
     serviceBusy = true;
     serviceMessage = 'Remise à zéro des auto-adaptations (Canal 00)…';
     notifyListeners();
@@ -351,7 +380,7 @@ class DashboardController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (mode != SourceMode.car || connState != 'connected' || _address != 0x01) return;
+    if (!isEngineConnected) return;
     serviceBusy = true;
     throttleProgress = 0.0;
     throttleValues = [];
@@ -372,6 +401,9 @@ class DashboardController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------ evenements natifs
+
+  @visibleForTesting
+  void handleEventForTest(Map<dynamic, dynamic> e) => _onEvent(e);
 
   void _onEvent(Map<dynamic, dynamic> e) {
     final type = e['type'];
@@ -419,9 +451,28 @@ class DashboardController extends ChangeNotifier {
         _onGroup(e);
       case 'faults':
         readingFaults = false;
-        final list = (e['codes'] as List).cast<Map<dynamic, dynamic>>();
-        faults = list.map((m) => FaultCode(m['code'] as int, m['status'] as int)).toList();
-        _log('${faults!.length} code(s) défaut');
+        final ok = (e['ok'] as bool?) ?? true;
+        final auto = (e['auto'] as bool?) ?? false;
+        final rawTx = (e['rawTx'] as String?) ?? '';
+        final rawRx = (e['rawRx'] as String?) ?? '';
+        final err = e['error'] as String?;
+        if (rawTx.isNotEmpty || rawRx.isNotEmpty) {
+          faultsRawInfo = 'TX=[$rawTx] RX=[$rawRx]';
+        }
+        if (ok) {
+          final list = ((e['codes'] as List?) ?? const []).cast<Map<dynamic, dynamic>>();
+          faults = list.map((m) => FaultCode(m['code'] as int, m['status'] as int)).toList();
+          faultsError = null;
+          faultsReadAt = DateTime.now();
+          final tag = auto ? '[Auto] ' : '';
+          final detail = faults!.isEmpty
+              ? ''
+              : ' : ${faults!.map((f) => "${f.code.toString().padLeft(5, '0')}(${f.status})").join(", ")}';
+          _log('$tag${faults!.length} code(s) défaut moteur$detail');
+        } else {
+          faultsError = err ?? 'Échec lecture codes défaut (0x07)';
+          _log('${auto ? "[Auto] " : ""}Échec lecture défauts : $faultsError');
+        }
       case 'throttleProgress':
         final step = e['step'] as int? ?? 0;
         final total = e['total'] as int? ?? 25;

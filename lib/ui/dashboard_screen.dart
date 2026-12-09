@@ -1361,9 +1361,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             SizedBox(width: gap),
             Expanded(
-              child: _actionBtn(
-                'DIAGNOSTIC',
-                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DiagScreen(c: c))),
+              child: _diagBtn(
+                context,
+                faultCount: c.activeFaultCount,
                 height: btnH,
                 compactW: compactW,
               ),
@@ -1416,6 +1416,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _diagBtn(
+    BuildContext context, {
+    required int faultCount,
+    double height = 36,
+    bool compactW = false,
+  }) {
+    final hasFaults = faultCount > 0;
+    final label = hasFaults ? 'DIAG ($faultCount)' : 'DIAGNOSTIC';
+    return SizedBox(
+      height: height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: OutlinedButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => DiagScreen(c: c))),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: hasFaults ? Retro.red : Retro.white,
+                backgroundColor: hasFaults ? Retro.red.withValues(alpha: 0.14) : Retro.surface,
+                side: BorderSide(color: hasFaults ? Retro.red : Retro.border, width: 1.2),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: EdgeInsets.symmetric(horizontal: compactW ? 4 : 6),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+                ),
+              ),
+            ),
+          ),
+          if (hasFaults)
+            Positioned(
+              right: 3,
+              top: 3,
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: Retro.red,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Retro.bg, width: 1.2),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

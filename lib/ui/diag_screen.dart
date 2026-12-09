@@ -7,33 +7,134 @@ import '../services/kline_service.dart';
 import '../services/vag_decoder.dart';
 import 'theme.dart';
 
-/// Libelles de quelques codes defaut VAG courants (moteur 1.6 Simos).
+/// Libellés des codes défaut VAG courants (Simos 2/3, Motronic M3.8/ME7.5, Marelli, TDI).
 const _faultNames = <int, String>{
+  281: 'Capteur de vitesse véhicule (G68)',
+  282: 'Actuateur de papillon (V60)',
+  512: 'Capteur de Hall hors tolérances (G40)',
   513: 'Capteur régime moteur (G28)',
+  514: 'Capteur de point d\'allumage (G4)',
   515: 'Capteur de Hall (G40)',
+  516: 'Contacteur de ralenti (F60)',
   518: 'Potentiomètre papillon (G69)',
   519: 'Capteur pression collecteur (G71)',
+  520: 'Débitmètre d\'air massique (G70)',
   522: 'Sonde temp. liquide refroidissement (G62)',
   523: 'Sonde temp. air admission (G42)',
   524: 'Capteur cliquetis 1 (G61)',
   525: 'Sonde lambda (G39)',
+  526: 'Contacteur feux stop (F)',
+  527: 'Sonde temp. air admission (G72)',
+  528: 'Capteur altitude (F96)',
+  529: 'Information régime manquante',
+  530: 'Potentiomètre actuateur papillon (G88)',
   532: 'Tension d\'alimentation',
   533: 'Régulation ralenti',
+  534: 'Sonde temp. d\'huile (G8)',
+  535: 'Première régulation cliquetis',
   537: 'Régulation lambda',
+  539: 'Sonde temp. carburant (G81)',
+  540: 'Capteur cliquetis 2 (G66)',
+  542: 'Capteur levée d\'aiguille (G80)',
   543: 'Régime maxi dépassé',
+  545: 'Liaison moteur / boîte de vitesses',
+  550: 'Régulation début d\'injection (TDI)',
+  552: 'Débitmètre d\'air (G19)',
+  553: 'Débitmètre d\'air massique (G70)',
   557: 'Pressostat de direction assistée (F88)',
   561: 'Adaptation du mélange',
-  575: 'Pression collecteur',
+  575: 'Pression collecteur d\'admission',
+  588: 'Détonateur airbag conducteur (N95)',
+  609: 'Sortie allumage 1',
+  610: 'Sortie allumage 2',
   625: 'Signal vitesse',
+  635: 'Chauffage sonde lambda amont',
   668: 'Tension borne 30',
+  670: 'Transmetteur actuateur papillon (G127)',
+  741: 'Surveillance pédale de frein',
+  777: 'Transmetteur position accélérateur (G79)',
   1087: 'Réglage de base non effectué',
+  1117: 'Signal charge borne DF alternateur',
+  1120: 'Réglage arbre à cames 1',
   1165: 'Unité de commande papillon (J338)',
+  1176: 'Clé / Antidémarrage',
+  1177: 'Calculateur moteur bloqué (antidémarrage)',
+  1237: 'Électrovanne coupure carburant (N109)',
+  1242: 'Étages finaux dans le calculateur',
+  1243: 'Soupape volet tubulure admission (N156)',
   1247: 'Électrovanne canister (N80)',
   1249: 'Injecteur cylindre 1 (N30)',
   1250: 'Injecteur cylindre 2 (N31)',
   1251: 'Injecteur cylindre 3 (N32)',
   1252: 'Injecteur cylindre 4 (N33)',
-  65535: 'Erreur mémoire calculateur',
+  1255: 'Injecteur cylindre 7 / Relais pompe',
+  1259: 'Relais de pompe à carburant (J17)',
+  1262: 'Électrovanne pression suralimentation (N75)',
+  1265: 'Électrovanne EGR (N18)',
+  1266: 'Relais bougies de préchauffage (J52)',
+  1268: 'Régulateur de débit (N146)',
+  1269: 'Électrovanne début d\'injection (N108)',
+  1314: 'Calculateur moteur (communication)',
+  16486: 'P0102 — Débitmètre d\'air (G70) : signal trop faible',
+  16487: 'P0103 — Débitmètre d\'air (G70) : signal trop fort',
+  16497: 'P0113 — Sonde temp. air (G42) : signal trop fort',
+  16500: 'P0116 — Sonde temp. eau (G62) : signal implausible',
+  16502: 'P0118 — Sonde temp. eau (G62) : signal trop fort',
+  16514: 'P0130 — Sonde lambda B1 S1 : défaut électrique',
+  16518: 'P0134 — Sonde lambda B1 S1 : aucune activité',
+  16555: 'P0171 — Mélange trop pauvre (Banc 1)',
+  16556: 'P0172 — Mélange trop riche (Banc 1)',
+  16684: 'P0300 — Ratés de combustion détectés',
+  16685: 'P0301 — Ratés de combustion cylindre 1',
+  16686: 'P0302 — Ratés de combustion cylindre 2',
+  16687: 'P0303 — Ratés de combustion cylindre 3',
+  16688: 'P0304 — Ratés de combustion cylindre 4',
+  16705: 'P0321 — Capteur régime (G28) : signal implausible',
+  16706: 'P0322 — Capteur régime (G28) : aucun signal',
+  16725: 'P0341 — Capteur arbre à cames (G40) : signal implausible',
+  16804: 'P0420 — Rendement catalyseur trop faible',
+  17535: 'P1127 — Mélange trop riche (mult.)',
+  17536: 'P1128 — Mélange trop pauvre (mult.)',
+  17953: 'P1545 — Dysfonctionnement commande papillon',
+  17964: 'P1556 — Pression suralimentation : limite non atteinte',
+  17965: 'P1557 — Pression suralimentation : limite dépassée',
+  17978: 'P1570 — Calculateur moteur bloqué (antidémarrage)',
+  65535: 'Erreur mémoire interne calculateur',
+};
+
+/// Table officielle VAG KWP1281 des codes d'élaboration (octet statut & 0x7F).
+const _faultStatusNames = <int, String>{
+  1: 'Signal trop fort',
+  2: 'Signal trop faible',
+  3: 'Aucun signal',
+  4: 'Défaut mécanique',
+  6: 'Signal trop fort',
+  7: 'Signal trop faible',
+  8: 'Limite de régulation dépassée',
+  9: 'Limite d\'adaptation dépassée',
+  10: 'Limite d\'adaptation non atteinte',
+  11: 'Limite de régulation non atteinte',
+  14: 'Limite d\'adaptation (add.) dépassée',
+  15: 'Limite d\'adaptation (add.) non atteinte',
+  16: 'Signal hors tolérances',
+  17: 'Différence de régulation',
+  18: 'Limite supérieure atteinte',
+  19: 'Limite inférieure atteinte',
+  25: 'État indéfini du contacteur',
+  26: 'Sortie ouverte',
+  27: 'Signal implausible',
+  28: 'Court-circuit au pôle +',
+  29: 'Court-circuit à la masse',
+  30: 'Coupure / court-circuit au pôle +',
+  31: 'Coupure / court-circuit à la masse',
+  32: 'Résistance trop élevée',
+  33: 'Résistance trop faible',
+  35: 'Défaut présent',
+  36: 'Coupure du circuit',
+  37: 'Défectueux',
+  44: 'Court-circuit',
+  46: 'Fuite',
+  49: 'Aucune communication',
 };
 
 String faultLabel(int code) {
@@ -41,7 +142,19 @@ String faultLabel(int code) {
   if (code >= 16384 && code < 16384 + 10000) {
     return 'OBD P${(code - 16384).toString().padLeft(4, '0')}';
   }
-  return 'Code inconnu';
+  return 'Code VAG ${code.toString().padLeft(5, '0')}';
+}
+
+String faultStatusLabel(int status) {
+  final type = status & 0x7F;
+  final sporadic = (status & 0x80) != 0;
+  final suffix = sporadic ? '10' : '00';
+  final codeStr = '${type.toString().padLeft(2, '0')}-$suffix';
+  final desc = _faultStatusNames[type];
+  if (desc != null) {
+    return '$codeStr — $desc${sporadic ? ' (sporadique)' : ''}';
+  }
+  return '$codeStr — Type $type${sporadic ? ' (sporadique)' : ''}';
 }
 
 class DiagScreen extends StatefulWidget {
@@ -129,7 +242,6 @@ class _DiagScreenState extends State<DiagScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    final canAct = (c.connState == 'connected' || c.mode == SourceMode.sim) && !c.serviceBusy;
 
     return Scaffold(
       appBar: AppBar(
@@ -151,6 +263,10 @@ class _DiagScreenState extends State<DiagScreen> {
         child: ListenableBuilder(
           listenable: c,
           builder: (context, _) {
+            final canAct = (c.isEngineConnected || c.mode == SourceMode.sim) && !c.serviceBusy;
+            final readTime = c.faultsReadAt != null
+                ? '${c.faultsReadAt!.hour.toString().padLeft(2, '0')}:${c.faultsReadAt!.minute.toString().padLeft(2, '0')}:${c.faultsReadAt!.second.toString().padLeft(2, '0')}'
+                : null;
             return ListView(
               padding: const EdgeInsets.all(12),
               children: [
@@ -233,19 +349,112 @@ class _DiagScreenState extends State<DiagScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  if (c.faults != null && c.faults!.isEmpty)
-                    const Text('Aucun code défaut mémorisé ✔',
-                        style: TextStyle(color: Retro.green, fontWeight: FontWeight.w700)),
-                  if (c.faults != null)
-                    for (final f in c.faults!)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Text(f.code.toString().padLeft(5, '0'),
-                            style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold)),
-                        title: Text(faultLabel(f.code)),
-                        subtitle: Text('Type ${f.status & 0x7F}${(f.status & 0x80) != 0 ? ' – sporadique' : ''}'),
+                  if (c.readingFaults)
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Retro.blue),
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Lecture des codes défaut en cours (0x07)…',
+                            style: TextStyle(color: Retro.silver, fontSize: 12.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (c.faultsError != null) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: Retro.red.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Retro.red),
                       ),
+                      child: Text(
+                        'Échec de lecture : ${c.faultsError}',
+                        style: const TextStyle(color: Retro.red, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                  if (!c.readingFaults && c.faults == null && c.faultsError == null)
+                    Text(
+                      c.mode == SourceMode.car && !c.isEngineConnected
+                          ? 'Connexion au calculateur moteur (0x01) en cours — les défauts seront lus automatiquement.'
+                          : 'Les défauts moteur sont lus automatiquement dès la connexion au calculateur (0x01).',
+                      style: const TextStyle(color: Retro.grey, fontSize: 12),
+                    ),
+                  if (c.faults != null && c.faults!.isEmpty)
+                    Text(
+                      'Aucun code défaut mémorisé ✔${readTime != null ? '  (lu à $readTime)' : ''}',
+                      style: const TextStyle(color: Retro.green, fontWeight: FontWeight.w700),
+                    ),
+                  if (c.faults != null && c.faults!.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '${c.faults!.length} code(s) défaut mémorisé(s)${readTime != null ? '  •  lu à $readTime' : ''}',
+                        style: const TextStyle(color: Retro.red, fontWeight: FontWeight.w800, fontSize: 12.5),
+                      ),
+                    ),
+                    for (final f in c.faults!)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Retro.surfaceElevated,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Retro.red.withValues(alpha: 0.45)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Retro.red.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                f.code.toString().padLeft(5, '0'),
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                  color: Retro.red,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    faultLabel(f.code),
+                                    style: const TextStyle(
+                                      color: Retro.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    faultStatusLabel(f.status),
+                                    style: const TextStyle(color: Retro.silver, fontSize: 11.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ]),
                 _card('Atelier Moteur – ${c.s.profile.headerShort} (${c.s.profile.ecuLabel})', [
                   if (c.serviceMessage != null) ...[
@@ -345,7 +554,7 @@ class _DiagScreenState extends State<DiagScreen> {
                         ),
                       ),
                       FilledButton(
-                        onPressed: c.connState == 'connected'
+                        onPressed: c.isEngineConnected
                             ? () {
                                 final g = int.tryParse(_groupCtrl.text);
                                 if (g != null && g >= 0 && g <= 255) c.explore(g);
